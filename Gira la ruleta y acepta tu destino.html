@@ -1,0 +1,655 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Gira la ruleta y acepta tu destino</title>
+  <!-- Carga de Tailwind CSS para estilos responsivos limpios y modernos -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Fuente Inter para legibilidad óptima en móvil y escritorio -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;800;900&display=swap" rel="stylesheet" />
+  <style>
+    /* Estilos personalizados para la ruleta, animaciones y atmósfera visual */
+    * {
+      font-family: 'Inter', system-ui, -apple-system, sans-serif;
+    }
+
+    body {
+      background: radial-gradient(circle at top, #5b1882 0%, #1c0b33 55%, #0d051a 100%);
+      color: #fffaf3;
+      min-height: 100vh;
+      overflow-x: hidden;
+    }
+
+    /* Animación suave de entrada entre pantallas */
+    .fade-in {
+      animation: fadeIn 0.28s ease-out forwards;
+    }
+
+    @keyframes fadeIn {
+      from {
+        opacity: 0;
+        transform: translateY(8px);
+      }
+      to {
+        opacity: 1;
+        transform: translateY(0);
+      }
+    }
+
+    /* Contenedor responsivo de la ruleta */
+    .wheel-container {
+      position: relative;
+      width: 100%;
+      max-width: 330px;
+      aspect-ratio: 1 / 1;
+      margin: 0 auto;
+    }
+
+    /* Puntero superior fijo apuntando exactamente hacia abajo (-Math.PI / 2 en el canvas) */
+    .wheel-pointer {
+      position: absolute;
+      top: -14px;
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 20;
+      width: 0;
+      height: 0;
+      border-left: 16px solid transparent;
+      border-right: 16px solid transparent;
+      border-top: 30px solid #ffbe0b;
+      filter: drop-shadow(0 4px 10px rgba(0, 0, 0, 0.65));
+    }
+
+    /* Lienzo de la ruleta circular */
+    #wheelCanvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+      border-radius: 50%;
+      box-shadow: 0 0 0 6px rgba(255, 255, 255, 0.16), 0 18px 40px rgba(0, 0, 0, 0.55);
+    }
+
+    /* Efecto brillante para el botón principal de giro */
+    .btn-spin-glow {
+      background: linear-gradient(135deg, #ff006e 0%, #ffbe0b 100%);
+      box-shadow: 0 10px 26px rgba(255, 0, 110, 0.38);
+      transition: transform 0.15s ease, box-shadow 0.15s ease, opacity 0.15s ease;
+    }
+
+    .btn-spin-glow:hover:not(:disabled) {
+      transform: translateY(-2px) scale(1.01);
+      box-shadow: 0 14px 30px rgba(255, 190, 11, 0.42);
+    }
+
+    .btn-spin-glow:active:not(:disabled) {
+      transform: scale(0.98);
+    }
+  </style>
+</head>
+<body class="flex flex-col items-center justify-start px-3 py-6 sm:px-6 sm:py-10">
+  <main class="w-full max-w-2xl">
+    <!-- Encabezado principal -->
+    <header class="text-center mb-6">
+      <span class="inline-block px-3.5 py-1.5 rounded-full text-xs font-extrabold tracking-wider uppercase bg-amber-400/15 border border-amber-300/40 text-amber-300 mb-3">
+        Intercambio de Regalos • 10 Participantes
+      </span>
+      <h1 class="text-2xl sm:text-4xl font-black tracking-tight text-white drop-shadow-md leading-tight">
+        Gira la ruleta y acepta tu destino
+      </h1>
+      <p class="mt-2 text-sm sm:text-base text-purple-200 max-w-lg mx-auto leading-relaxed">
+        Toca únicamente tu nombre, confirma tu turno y gira la ruleta para descubrir a quién te toca regalar.
+      </p>
+    </header>
+
+    <!-- PANTALLA 1: SELECCIÓN DE NOMBRE -->
+    <section id="screenSelect" class="fade-in bg-white/10 backdrop-blur-md border border-white/15 rounded-3xl p-5 sm:p-7 shadow-2xl mb-5">
+      <div class="flex items-center justify-between mb-4">
+        <h2 class="text-base sm:text-lg font-extrabold text-amber-300">
+          1. Elige tu nombre
+        </h2>
+        <span id="progressBadge" class="text-xs font-semibold px-3 py-1 rounded-full bg-white/10 text-purple-100">
+          0 / 10 listos
+        </span>
+      </div>
+
+      <!-- Cuadrícula de los 10 participantes -->
+      <div id="namesGrid" class="grid grid-cols-2 sm:grid-cols-3 gap-3"></div>
+
+      <p id="statusHint" class="mt-4 text-center text-xs sm:text-sm text-purple-200/90">
+        Cada persona debe seleccionar únicamente su propio botón.
+      </p>
+    </section>
+
+    <!-- PANTALLA 2: CONFIRMACIÓN DE IDENTIDAD -->
+    <section id="screenConfirm" class="hidden fade-in bg-white/10 backdrop-blur-md border border-white/15 rounded-3xl p-6 sm:p-8 shadow-2xl mb-5 text-center">
+      <p class="text-xs uppercase tracking-widest font-bold text-purple-200 mb-2">
+        2. Confirma tu identidad
+      </p>
+      <h2 class="text-lg sm:text-xl font-semibold text-white">
+        ¿Seguro que eres tú?
+      </h2>
+      <div id="confirmPlayerName" class="my-4 text-3xl sm:text-4xl font-black text-amber-300 tracking-tight"></div>
+      <p class="text-sm text-purple-200 mb-6 max-w-md mx-auto">
+        Si abres el turno de otra persona arruinarás la sorpresa del intercambio.
+      </p>
+
+      <div class="flex flex-col sm:flex-row gap-3 justify-center">
+        <button
+          id="btnConfirmYes"
+          type="button"
+          class="w-full sm:w-auto px-7 py-3.5 rounded-2xl font-extrabold text-slate-950 bg-gradient-to-r from-amber-300 to-amber-500 hover:brightness-105 active:scale-95 transition shadow-lg cursor-pointer"
+        >
+          Sí, soy yo
+        </button>
+        <button
+          id="btnConfirmBack"
+          type="button"
+          class="w-full sm:w-auto px-7 py-3.5 rounded-2xl font-bold text-white bg-white/15 hover:bg-white/25 border border-white/20 active:scale-95 transition cursor-pointer"
+        >
+          Regresar
+        </button>
+      </div>
+    </section>
+
+    <!-- PANTALLA 3: RULETA Y REVELACIÓN -->
+    <section id="screenWheel" class="hidden fade-in bg-white/10 backdrop-blur-md border border-white/15 rounded-3xl p-5 sm:p-7 shadow-2xl mb-5">
+      <div class="text-center mb-4">
+        <span class="text-xs uppercase tracking-wider font-bold text-purple-200">Turno actual</span>
+        <h2 id="wheelPlayerTitle" class="text-xl sm:text-2xl font-black text-amber-300"></h2>
+      </div>
+
+      <!-- Ruleta en HTML5 Canvas -->
+      <div class="wheel-container my-5">
+        <div class="wheel-pointer" aria-hidden="true"></div>
+        <canvas id="wheelCanvas"></canvas>
+      </div>
+
+      <!-- Controles antes y durante el giro -->
+      <div id="spinControls" class="flex flex-col sm:flex-row gap-3 justify-center items-center mt-5">
+        <button
+          id="btnSpin"
+          type="button"
+          class="btn-spin-glow w-full sm:w-auto px-8 py-4 rounded-2xl font-black text-lg text-white tracking-wide cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+        >
+          ¡GIRAR RULETA!
+        </button>
+        <button
+          id="btnChangeName"
+          type="button"
+          class="w-full sm:w-auto px-6 py-3.5 rounded-2xl font-bold text-sm text-white bg-white/15 hover:bg-white/25 border border-white/20 transition cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+        >
+          Cambiar nombre
+        </button>
+      </div>
+
+      <!-- Tarjeta de resultado tras detenerse la ruleta -->
+      <div id="resultCard" class="hidden fade-in mt-6 rounded-2xl bg-gradient-to-br from-amber-400/20 via-pink-500/20 to-purple-900/40 border border-amber-300/50 p-5 sm:p-6 text-center shadow-xl">
+        <p class="text-xs sm:text-sm font-bold uppercase tracking-wider text-purple-100">
+          Te toca regalarle a:
+        </p>
+        <div id="resultTargetName" class="my-2 text-3xl sm:text-4xl font-black text-amber-300 drop-shadow"></div>
+
+        <div class="mt-4 rounded-2xl bg-slate-950/45 border border-white/15 p-4 text-left">
+          <p class="text-xs font-extrabold uppercase tracking-wider text-amber-300 mb-1">
+            Idea / nota de regalo:
+          </p>
+          <p id="resultTargetNote" class="text-sm sm:text-base text-white leading-relaxed font-medium"></p>
+        </div>
+
+        <div class="mt-5">
+          <button
+            id="btnHideFinish"
+            type="button"
+            class="w-full sm:w-auto px-8 py-3.5 rounded-2xl font-extrabold text-slate-950 bg-gradient-to-r from-emerald-300 to-teal-400 hover:brightness-105 active:scale-95 transition shadow-lg cursor-pointer"
+          >
+            Ocultar y terminar turno
+          </button>
+        </div>
+      </div>
+    </section>
+
+    <!-- Indicaciones permanentes al pie -->
+    <footer class="bg-white/5 border border-white/10 rounded-2xl p-4 text-xs sm:text-sm text-purple-200 leading-relaxed">
+      <p class="font-bold text-amber-300 mb-1">Indicaciones importantes:</p>
+      <ul class="list-disc list-inside space-y-1">
+        <li>Toca <strong>únicamente tu propio nombre</strong> para girar la ruleta.</li>
+        <li>Si usas tu propio celular, <strong>no borres los datos del navegador</strong> para conservar tu turno guardado.</li>
+        <li>Si <strong>2 personas usan el mismo teléfono</strong>, al terminar el primer turno <strong>cierren la pestaña y borren bien el historial</strong> antes de que entre la siguiente persona.</li>
+      </ul>
+    </footer>
+  </main>
+
+  <script>
+    (function () {
+      "use strict";
+
+      /**
+       * Lista exacta de los 10 participantes y sus ideas/notas de regalo.
+       */
+      const PARTICIPANTS = [
+        {
+          name: "Valeria",
+          note: "libreta con pasta gruesa y lapiceros de colores"
+        },
+        {
+          name: "Treisy",
+          note: "Pantalón o mallón"
+        },
+        {
+          name: "Cony",
+          note: "Agenda 2027"
+        },
+        {
+          name: "Nallely",
+          note: "Vaso térmico portátil"
+        },
+        {
+          name: "Juan",
+          note: "Cigarros Marlboro rojos"
+        },
+        {
+          name: "Lucero",
+          note: "Guantes o calcetines gruesos"
+        },
+        {
+          name: "Camila",
+          note: "Kid para tejer: Ganchos de Crochet de aluminio, estambres color blanco, cafre, negro o rojo vino, marcadores de puntos con cierre"
+        },
+        {
+          name: "Julio",
+          note: "Pantalón de pants"
+        },
+        {
+          name: "Giovanni",
+          note: "Luz Proyección Alas de Angel para motocicleta, kit Led Universal Débil Wings Underglow"
+        },
+        {
+          name: "Jonathan",
+          note: "Audífonos bluetooth"
+        }
+      ];
+
+      // Paleta vibrante de 10 segmentos para la ruleta
+      const SLICE_COLORS = [
+        "#ff595e",
+        "#ff924c",
+        "#ffca3a",
+        "#8ac926",
+        "#1982c4",
+        "#6a4c93",
+        "#ff006e",
+        "#2ec4b6",
+        "#fb5607",
+        "#8338ec"
+      ];
+
+      // Clave única en localStorage para almacenar el sorteo y turnos usados
+      const STORAGE_KEY = "gira_ruleta_destino_intercambio_v1";
+
+      /**
+       * Genera una permutación sin puntos fijos (derangement válido)
+       * para asegurar matemáticamente que nadie se saque a sí mismo
+       * ni se repita destinatario entre los 10 participantes.
+       */
+      function generateValidDerangement(list) {
+        const count = list.length;
+        const baseIndices = Array.from({ length: count }, (_, idx) => idx);
+        let shuffled = [];
+        let isValid = false;
+
+        while (!isValid) {
+          shuffled = [...baseIndices];
+          for (let i = count - 1; i > 0; i--) {
+            const j = Math.floor(Math.random() * (i + 1));
+            const temp = shuffled[i];
+            shuffled[i] = shuffled[j];
+            shuffled[j] = temp;
+          }
+          isValid = shuffled.every((targetIdx, giverIdx) => targetIdx !== giverIdx);
+        }
+
+        const assignments = {};
+        for (let i = 0; i < count; i++) {
+          assignments[list[i].name] = list[shuffled[i]].name;
+        }
+        return assignments;
+      }
+
+      /**
+       * Valida que el estado guardado en localStorage corresponda exactamente
+       * a los 10 participantes actuales sin autoasignaciones.
+       */
+      function isValidSavedState(data) {
+        if (!data || typeof data !== "object") return false;
+        if (!data.assignments || typeof data.assignments !== "object") return false;
+        if (!Array.isArray(data.used)) return false;
+
+        const validNames = new Set(PARTICIPANTS.map((p) => p.name));
+        const assignedTargets = new Set();
+
+        for (const p of PARTICIPANTS) {
+          const target = data.assignments[p.name];
+          if (!target || !validNames.has(target) || target === p.name) {
+            return false;
+          }
+          assignedTargets.add(target);
+        }
+
+        return assignedTargets.size === PARTICIPANTS.length;
+      }
+
+      /**
+       * Carga o inicializa el estado en localStorage con manejo seguro de errores.
+       */
+      function loadAppState() {
+        try {
+          const raw = window.localStorage.getItem(STORAGE_KEY);
+          if (raw) {
+            const parsed = JSON.parse(raw);
+            if (isValidSavedState(parsed)) {
+              return parsed;
+            }
+          }
+        } catch (err) {
+          // Si el navegador restringe localStorage, continuamos en memoria
+        }
+
+        const freshState = {
+          assignments: generateValidDerangement(PARTICIPANTS),
+          used: []
+        };
+        saveAppState(freshState);
+        return freshState;
+      }
+
+      /**
+       * Guarda el estado actual en localStorage.
+       */
+      function saveAppState(stateObj) {
+        try {
+          window.localStorage.setItem(STORAGE_KEY, JSON.stringify(stateObj));
+        } catch (err) {
+          // Ignorar error de cuota o modo privado estricto
+        }
+      }
+
+      // Estado en tiempo de ejecución
+      let appState = loadAppState();
+      let selectedPlayer = null;
+      let currentRotation = 0; // En radianes
+      let isSpinning = false;
+
+      // Referencias del DOM
+      const screenSelect = document.getElementById("screenSelect");
+      const screenConfirm = document.getElementById("screenConfirm");
+      const screenWheel = document.getElementById("screenWheel");
+
+      const namesGrid = document.getElementById("namesGrid");
+      const progressBadge = document.getElementById("progressBadge");
+      const confirmPlayerName = document.getElementById("confirmPlayerName");
+      const wheelPlayerTitle = document.getElementById("wheelPlayerTitle");
+
+      const btnConfirmYes = document.getElementById("btnConfirmYes");
+      const btnConfirmBack = document.getElementById("btnConfirmBack");
+      const btnSpin = document.getElementById("btnSpin");
+      const btnChangeName = document.getElementById("btnChangeName");
+      const btnHideFinish = document.getElementById("btnHideFinish");
+
+      const spinControls = document.getElementById("spinControls");
+      const resultCard = document.getElementById("resultCard");
+      const resultTargetName = document.getElementById("resultTargetName");
+      const resultTargetNote = document.getElementById("resultTargetNote");
+
+      const wheelCanvas = document.getElementById("wheelCanvas");
+      const ctx = wheelCanvas.getContext("2d");
+
+      /**
+       * Cambia entre las 3 pantallas principales.
+       */
+      function switchScreen(activeEl) {
+        [screenSelect, screenConfirm, screenWheel].forEach((section) => {
+          section.classList.add("hidden");
+        });
+        activeEl.classList.remove("hidden");
+      }
+
+      /**
+       * Ajusta la resolución interna del Canvas de forma responsiva según su contenedor
+       * y soporta pantallas Retina/HiDPI sin borrosidad.
+       */
+      function resizeWheelCanvas() {
+        const rect = wheelCanvas.getBoundingClientRect();
+        const cssSize = Math.max(240, Math.floor(rect.width || 320));
+        const dpr = Math.min(window.devicePixelRatio || 1, 2);
+
+        wheelCanvas.width = cssSize * dpr;
+        wheelCanvas.height = cssSize * dpr;
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+        drawWheel(currentRotation, cssSize);
+      }
+
+      /**
+       * Dibuja la ruleta circular con los 10 segmentos y nombres perfectamente centrados.
+       * @param {number} rotationRad - Ángulo de rotación acumulada en radianes
+       * @param {number} logicalSize - Tamaño lógico en píxeles CSS
+       */
+      function drawWheel(rotationRad, logicalSize) {
+        const size = logicalSize || Math.max(240, Math.floor(wheelCanvas.getBoundingClientRect().width || 320));
+        const cx = size / 2;
+        const cy = size / 2;
+        const radius = size / 2 - 4;
+        const total = PARTICIPANTS.length;
+        const arc = (Math.PI * 2) / total;
+
+        ctx.clearRect(0, 0, size, size);
+
+        for (let i = 0; i < total; i++) {
+          const startAngle = rotationRad + i * arc;
+          const endAngle = startAngle + arc;
+
+          // Segmento
+          ctx.beginPath();
+          ctx.moveTo(cx, cy);
+          ctx.arc(cx, cy, radius, startAngle, endAngle);
+          ctx.closePath();
+          ctx.fillStyle = SLICE_COLORS[i % SLICE_COLORS.length];
+          ctx.fill();
+
+          // Borde divisor blanco sutil
+          ctx.lineWidth = 2;
+          ctx.strokeStyle = "rgba(255, 255, 255, 0.45)";
+          ctx.stroke();
+
+          // Texto del nombre radial
+          ctx.save();
+          ctx.translate(cx, cy);
+          ctx.rotate(startAngle + arc / 2);
+          ctx.textAlign = "right";
+          ctx.textBaseline = "middle";
+          ctx.fillStyle = "#ffffff";
+          const fontSize = Math.max(12, Math.round(size * 0.046));
+          ctx.font = `800 ${fontSize}px Inter, system-ui, sans-serif`;
+          ctx.shadowColor = "rgba(0, 0, 0, 0.65)";
+          ctx.shadowBlur = 4;
+          ctx.fillText(PARTICIPANTS[i].name, radius - 14, 0);
+          ctx.restore();
+        }
+
+        // Centro decorativo de la ruleta
+        const hubRadius = Math.max(18, Math.round(size * 0.085));
+        ctx.beginPath();
+        ctx.arc(cx, cy, hubRadius, 0, Math.PI * 2);
+        ctx.fillStyle = "#1c0b33";
+        ctx.fill();
+        ctx.lineWidth = 3;
+        ctx.strokeStyle = "#ffbe0b";
+        ctx.stroke();
+      }
+
+      /**
+       * Renderiza la cuadrícula de los 10 botones de nombres en la Pantalla 1.
+       */
+      function renderParticipantsGrid() {
+        namesGrid.innerHTML = "";
+
+        PARTICIPANTS.forEach((participant) => {
+          const alreadyDone = appState.used.includes(participant.name);
+          const btn = document.createElement("button");
+          btn.type = "button";
+          btn.disabled = alreadyDone;
+
+          if (alreadyDone) {
+            btn.className =
+              "flex flex-col items-center justify-center rounded-2xl p-3.5 bg-emerald-400/15 border border-emerald-400/40 text-white/65 cursor-not-allowed";
+            btn.innerHTML = `
+              <span class="font-bold text-base">${participant.name}</span>
+              <span class="mt-1 text-xs font-extrabold text-emerald-300">Ya giró ✓</span>
+            `;
+          } else {
+            btn.className =
+              "flex flex-col items-center justify-center rounded-2xl p-3.5 bg-white/12 hover:bg-amber-400/20 border border-white/20 hover:border-amber-300 text-white font-bold text-base transition transform hover:-translate-y-0.5 active:scale-95 cursor-pointer shadow";
+            btn.innerHTML = `<span>${participant.name}</span>`;
+            btn.addEventListener("click", () => {
+              if (appState.used.includes(participant.name)) return;
+              selectedPlayer = participant.name;
+              confirmPlayerName.textContent = participant.name;
+              switchScreen(screenConfirm);
+            });
+          }
+
+          namesGrid.appendChild(btn);
+        });
+
+        progressBadge.textContent = `${appState.used.length} / ${PARTICIPANTS.length} listos`;
+      }
+
+      /**
+       * Eventos de la Pantalla 2 (Confirmación).
+       */
+      btnConfirmBack.addEventListener("click", () => {
+        selectedPlayer = null;
+        switchScreen(screenSelect);
+      });
+
+      btnConfirmYes.addEventListener("click", () => {
+        if (!selectedPlayer || appState.used.includes(selectedPlayer)) {
+          renderParticipantsGrid();
+          switchScreen(screenSelect);
+          return;
+        }
+
+        wheelPlayerTitle.textContent = selectedPlayer;
+        resultCard.classList.add("hidden");
+        spinControls.classList.remove("hidden");
+        btnSpin.disabled = false;
+        btnChangeName.disabled = false;
+
+        switchScreen(screenWheel);
+        resizeWheelCanvas();
+      });
+
+      /**
+       * Eventos de la Pantalla 3 (Ruleta y revelación).
+       */
+      btnChangeName.addEventListener("click", () => {
+        if (isSpinning) return;
+        selectedPlayer = null;
+        switchScreen(screenSelect);
+      });
+
+      btnSpin.addEventListener("click", () => {
+        if (isSpinning || !selectedPlayer) return;
+
+        const assignedName = appState.assignments[selectedPlayer];
+        const targetIndex = PARTICIPANTS.findIndex((p) => p.name === assignedName);
+        if (targetIndex === -1) return;
+
+        isSpinning = true;
+        btnSpin.disabled = true;
+        btnChangeName.disabled = true;
+
+        const total = PARTICIPANTS.length;
+        const arc = (Math.PI * 2) / total;
+        const twoPi = Math.PI * 2;
+
+        // El puntero superior está exactamente en -Math.PI / 2 (las 12 en punto).
+        // Para que el centro del segmento `targetIndex` quede debajo del puntero:
+        // rotation + targetIndex * arc + arc / 2 ≡ -Math.PI / 2 (mod 2π)
+        const sliceCenter = targetIndex * arc + arc / 2;
+        const targetAngleMod = (((-Math.PI / 2 - sliceCenter) % twoPi) + twoPi) % twoPi;
+        const currentAngleMod = ((currentRotation % twoPi) + twoPi) % twoPi;
+
+        let delta = targetAngleMod - currentAngleMod;
+        if (delta < 0) delta += twoPi;
+
+        // Añadimos 6 vueltas completas para una animación emocionante
+        const extraSpins = 6 * twoPi;
+        const startAngle = currentRotation;
+        const finalAngle = startAngle + extraSpins + delta;
+
+        const durationMs = 4000;
+        const startTime = performance.now();
+
+        function animateSpin(now) {
+          const elapsed = now - startTime;
+          const progress = Math.min(elapsed / durationMs, 1);
+          // Curva ease-out cúbica para desaceleración natural
+          const easeOut = 1 - Math.pow(1 - progress, 3);
+
+          currentRotation = startAngle + (finalAngle - startAngle) * easeOut;
+          const logicalSize = Math.max(240, Math.floor(wheelCanvas.getBoundingClientRect().width || 320));
+          drawWheel(currentRotation, logicalSize);
+
+          if (progress < 1) {
+            window.requestAnimationFrame(animateSpin);
+          } else {
+            currentRotation = finalAngle;
+            drawWheel(currentRotation, logicalSize);
+
+            // Marcar al jugador actual como usado en localStorage
+            if (!appState.used.includes(selectedPlayer)) {
+              appState.used.push(selectedPlayer);
+              saveAppState(appState);
+            }
+
+            // Mostrar resultado y nota de regalo
+            const targetParticipant = PARTICIPANTS.find((p) => p.name === assignedName);
+            resultTargetName.textContent = assignedName;
+            resultTargetNote.textContent = targetParticipant ? targetParticipant.note : "";
+
+            spinControls.classList.add("hidden");
+            resultCard.classList.remove("hidden");
+            isSpinning = false;
+          }
+        }
+
+        window.requestAnimationFrame(animateSpin);
+      });
+
+      btnHideFinish.addEventListener("click", () => {
+        selectedPlayer = null;
+        resultCard.classList.add("hidden");
+        renderParticipantsGrid();
+        switchScreen(screenSelect);
+      });
+
+      // Redibujar la ruleta al cambiar tamaño u orientación de pantalla
+      window.addEventListener("resize", () => {
+        if (!screenWheel.classList.contains("hidden")) {
+          resizeWheelCanvas();
+        }
+      });
+
+      // Inicialización al cargar la página
+      window.onload = function () {
+        renderParticipantsGrid();
+        resizeWheelCanvas();
+      };
+    })();
+  </script>
+</body>
+</html>
